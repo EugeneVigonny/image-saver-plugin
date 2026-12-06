@@ -449,6 +449,54 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
   };
 }
 
+type UiFocusNextTabResponse = Readonly<{ ok: true } | { ok: false; message: string }>;
+
+async function focus_next_tab(): Promise<UiFocusNextTabResponse> {
+  try {
+    const tabs = await browser.tabs.query({ currentWindow: true });
+    if (tabs.length === 0) {
+      return { ok: false, message: "No tabs in current window" };
+    }
+    const active_index = tabs.findIndex((t) => t.active === true);
+    const start = active_index >= 0 ? active_index : 0;
+    const next_index = (start + 1) % tabs.length;
+    const next_id = tabs[next_index]?.id;
+    if (next_id === undefined) {
+      return { ok: false, message: "Next tab has no id" };
+    }
+    await browser.tabs.update(next_id, { active: true });
+    return { ok: true };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    log.warn("focus_next_tab failed", { error });
+    return { ok: false, message };
+  }
+}
+
+function read_sender_tab_id(sender: unknown): number | undefined {
+  if (typeof sender !== "object" || sender === null || !("tab" in sender)) {
+    return undefined;
+  }
+  const row = sender as { tab?: { id?: number } };
+  const id = row.tab?.id;
+  return typeof id === "number" ? id : undefined;
+}
+
+async function close_current_tab(sender: unknown): Promise<UiFocusNextTabResponse> {
+  try {
+    const tab_id = read_sender_tab_id(sender);
+    if (tab_id === undefined) {
+      return { ok: false, message: "No tab id in message sender" };
+    }
+    await browser.tabs.remove(tab_id);
+    return { ok: true };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    log.warn("close_current_tab failed", { error });
+    return { ok: false, message };
+  }
+}
+
 export default defineBackground(() => {
   log.info("background initialized");
   void (async () => {
@@ -467,7 +515,7 @@ export default defineBackground(() => {
               callback: (
                 message: unknown,
                 sender: unknown,
-                sendResponse: (response: ProxyResponse) => void
+                sendResponse: (response: unknown) => void
               ) => boolean | void
             ) => void;
           };
@@ -477,12 +525,37 @@ export default defineBackground(() => {
   ).chrome?.runtime;
 
   if (maybe_chrome_runtime?.onMessage !== undefined) {
-    maybe_chrome_runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    maybe_chrome_runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (typeof message !== "object" || message === null || !("type" in message)) {
         return undefined;
       }
       const req = message as { type?: unknown };
-      if (typeof req.type !== "string" || !req.type.startsWith("daemon.")) {
+      if (typeof req.type !== "string") {
+        return undefined;
+      }
+      if (req.type === "ui.focus_next_tab") {
+        void focus_next_tab()
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) => {
+            sendResponse({
+              ok: false,
+              message: error instanceof Error ? error.message : String(error)
+            } satisfies UiFocusNextTabResponse);
+          });
+        return true;
+      }
+      if (req.type === "ui.close_current_tab") {
+        void close_current_tab(sender)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) => {
+            sendResponse({
+              ok: false,
+              message: error instanceof Error ? error.message : String(error)
+            } satisfies UiFocusNextTabResponse);
+          });
+        return true;
+      }
+      if (!req.type.startsWith("daemon.")) {
         return undefined;
       }
       void handle_proxy_request(message as ProxyRequest).then((response) => sendResponse(response));
@@ -491,12 +564,21 @@ export default defineBackground(() => {
     return;
   }
 
-  browser.runtime.onMessage.addListener((message: unknown) => {
+  browser.runtime.onMessage.addListener((message: unknown, sender: unknown) => {
     if (typeof message !== "object" || message === null || !("type" in message)) {
       return undefined;
     }
     const req = message as { type?: unknown };
-    if (typeof req.type !== "string" || !req.type.startsWith("daemon.")) {
+    if (typeof req.type !== "string") {
+      return undefined;
+    }
+    if (req.type === "ui.focus_next_tab") {
+      return focus_next_tab();
+    }
+    if (req.type === "ui.close_current_tab") {
+      return close_current_tab(sender);
+    }
+    if (!req.type.startsWith("daemon.")) {
       return undefined;
     }
     return handle_proxy_request(message as ProxyRequest);

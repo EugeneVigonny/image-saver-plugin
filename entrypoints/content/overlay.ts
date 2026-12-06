@@ -127,12 +127,18 @@ export class ImageOverlayController {
   private readonly img: HTMLImageElement;
   private readonly deps: OverlayDeps;
   private wrap: HTMLElement | null = null;
+  private toolbar_post: HTMLElement | null = null;
+  private toolbar_gallery: HTMLElement | null = null;
   private button: HTMLButtonElement | null = null;
+  private close_tab_button: HTMLButtonElement | null = null;
+  private next_page_button: HTMLButtonElement | null = null;
   private icon_plus: HTMLImageElement | null = null;
   private icon_ok: HTMLImageElement | null = null;
   private icon_spinner: HTMLImageElement | null = null;
   private icon_error: HTMLImageElement | null = null;
   private bound_click: (ev: MouseEvent) => void;
+  private bound_close_tab_click: (ev: MouseEvent) => void;
+  private bound_next_page_click: (ev: MouseEvent) => void;
   private bound_image_load: () => void;
   private visual_state: OverlayVisual = "hidden";
 
@@ -143,6 +149,20 @@ export class ImageOverlayController {
       ev.preventDefault();
       ev.stopPropagation();
       void this.on_click();
+    };
+    this.bound_close_tab_click = (ev: MouseEvent) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      void browser.runtime.sendMessage({ type: "ui.close_current_tab" }).catch((error: unknown) => {
+        log.warn("ui.close_current_tab failed", { error });
+      });
+    };
+    this.bound_next_page_click = (ev: MouseEvent) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      void browser.runtime.sendMessage({ type: "ui.focus_next_tab" }).catch((error: unknown) => {
+        log.warn("ui.focus_next_tab failed", { error });
+      });
     };
     this.bound_image_load = () => {
       void this.refresh();
@@ -155,6 +175,23 @@ export class ImageOverlayController {
     if (this.wrap === null) {
       return;
     }
+
+    const toolbar_post = document.createElement("div");
+    toolbar_post.className = "image-saver-plugin__toolbar-post";
+    this.toolbar_post = toolbar_post;
+
+    const toolbar_gallery = document.createElement("div");
+    toolbar_gallery.className = "image-saver-plugin__toolbar-gallery";
+    this.toolbar_gallery = toolbar_gallery;
+
+    const close_btn = document.createElement("button");
+    close_btn.type = "button";
+    close_btn.className = "image-saver-plugin__btn-close-tab";
+    close_btn.setAttribute("aria-label", "Закрыть вкладку");
+    close_btn.textContent = "×";
+    close_btn.title = "Закрыть текущую вкладку";
+    close_btn.addEventListener("click", this.bound_close_tab_click);
+    this.close_tab_button = close_btn;
 
     const btn = document.createElement("button");
     btn.type = "button";
@@ -172,11 +209,43 @@ export class ImageOverlayController {
 
     btn.append(this.icon_plus, this.icon_ok, this.icon_spinner, this.icon_error);
     btn.addEventListener("click", this.bound_click);
-    this.wrap.appendChild(btn);
     this.button = btn;
+
+    const next_btn = document.createElement("button");
+    next_btn.type = "button";
+    next_btn.className = "image-saver-plugin__btn-next-tab";
+    next_btn.setAttribute("aria-label", "Следующая вкладка");
+    next_btn.textContent = "›";
+    next_btn.addEventListener("click", this.bound_next_page_click);
+    this.next_page_button = next_btn;
+
+    toolbar_post.append(close_btn, btn, next_btn);
+    this.wrap.append(toolbar_gallery, toolbar_post);
+
     this.img.addEventListener("load", this.bound_image_load);
 
     void this.refresh();
+  }
+
+  /** Пост vs галерея: разные DOM-группы и координаты (основная кнопка перемещается между ними). */
+  private sync_toolbar_groups(in_gallery: boolean): void {
+    if (
+      this.toolbar_post === null ||
+      this.toolbar_gallery === null ||
+      this.button === null ||
+      this.next_page_button === null
+    ) {
+      return;
+    }
+    if (in_gallery) {
+      this.toolbar_gallery.appendChild(this.button);
+      this.toolbar_post.style.display = "none";
+      this.toolbar_gallery.style.display = "block";
+      return;
+    }
+    this.toolbar_post.insertBefore(this.button, this.next_page_button);
+    this.toolbar_gallery.style.display = "none";
+    this.toolbar_post.style.display = "block";
   }
 
   /** Пересчитать URL/`saved` после мутаций DOM или storage. */
@@ -199,6 +268,10 @@ export class ImageOverlayController {
     if (absolute_image_url !== null) {
       const gallery_stem = extract_gallery_stem_from_url(absolute_image_url);
       if (gallery_stem !== null) {
+        if (this.wrap !== null) {
+          this.wrap.dataset["imageSaverGallery"] = "true";
+        }
+        this.sync_toolbar_groups(true);
         this.set_gallery_compact_mode(true);
         this.set_visual("hidden");
         try {
@@ -220,6 +293,10 @@ export class ImageOverlayController {
         return;
       }
     }
+    if (this.wrap !== null) {
+      delete this.wrap.dataset["imageSaverGallery"];
+    }
+    this.sync_toolbar_groups(false);
     this.set_gallery_compact_mode(false);
 
     const resolved = resolve_image_url_from_element(this.img, source_page_url);
@@ -255,10 +332,25 @@ export class ImageOverlayController {
   }
 
   dispose(): void {
+    if (this.close_tab_button !== null) {
+      this.close_tab_button.removeEventListener("click", this.bound_close_tab_click);
+      this.close_tab_button = null;
+    }
+    if (this.next_page_button !== null) {
+      this.next_page_button.removeEventListener("click", this.bound_next_page_click);
+      this.next_page_button = null;
+    }
     if (this.button !== null) {
       this.button.removeEventListener("click", this.bound_click);
-      this.button.remove();
       this.button = null;
+    }
+    if (this.toolbar_post !== null) {
+      this.toolbar_post.remove();
+      this.toolbar_post = null;
+    }
+    if (this.toolbar_gallery !== null) {
+      this.toolbar_gallery.remove();
+      this.toolbar_gallery = null;
     }
     this.img.removeEventListener("load", this.bound_image_load);
     this.icon_plus = null;
@@ -318,30 +410,53 @@ export class ImageOverlayController {
     if (state === "hidden") {
       this.wrap.classList.add("image-saver-plugin__wrap--unsupported");
       this.set_visible_layer("none");
-      return;
-    }
-
-    if (state === "idle") {
+    } else if (state === "idle") {
       this.set_visible_layer("plus");
-      return;
-    }
-    if (state === "saving") {
+    } else if (state === "saving") {
       this.wrap.classList.add("image-saver-plugin__wrap--busy");
       this.set_visible_layer("spinner");
       this.button.disabled = true;
-      return;
-    }
-    if (state === "saved") {
+    } else if (state === "saved") {
       this.wrap.classList.add("image-saver-plugin__wrap--saved");
       this.set_visible_layer("ok");
       this.button.disabled = true;
-      return;
-    }
-    if (state === "error") {
+    } else if (state === "error") {
       this.button.classList.add("image-saver-plugin__btn--error");
       this.set_visible_layer("error");
       this.button.setAttribute("aria-disabled", "true");
     }
+    this.sync_auxiliary_buttons();
+  }
+
+  private sync_auxiliary_buttons(): void {
+    if (this.wrap === null) {
+      return;
+    }
+    const in_gallery = this.wrap.dataset["imageSaverGallery"] === "true";
+    if (in_gallery) {
+      return;
+    }
+    const hide = this.visual_state === "hidden";
+
+    if (this.close_tab_button !== null) {
+      if (hide) {
+        this.close_tab_button.style.display = "none";
+      } else {
+        this.close_tab_button.style.display = "flex";
+      }
+    }
+
+    if (this.next_page_button === null) {
+      return;
+    }
+    if (hide) {
+      this.next_page_button.style.display = "none";
+      return;
+    }
+    this.next_page_button.style.display = "flex";
+    this.next_page_button.disabled = false;
+    this.next_page_button.title =
+      "Следующая вкладка по порядку на панели (Ctrl+Tab в Chrome может идти по MRU)";
   }
 
   /**

@@ -11,10 +11,27 @@
   height: auto;
 }
 
+.image-saver-plugin__toolbar-post,
+.image-saver-plugin__toolbar-gallery {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  z-index: 2147483646;
+}
+
+.image-saver-plugin__toolbar-gallery {
+  display: none;
+}
+
+.image-saver-plugin__toolbar-post {
+  display: block;
+}
+
 .image-saver-plugin__btn {
   position: absolute;
-  top: 30px;
-  left: 10px;
   z-index: 2147483646;
   box-sizing: border-box;
   width: 56px;
@@ -29,6 +46,16 @@
   justify-content: center;
 }
 
+.image-saver-plugin__toolbar-post .image-saver-plugin__btn {
+  top: 72px;
+  left: 10px;
+}
+
+.image-saver-plugin__toolbar-gallery .image-saver-plugin__btn {
+  top: 30px;
+  left: 10px;
+}
+
 .image-saver-plugin__btn.image-saver-plugin__btn--compact {
   width: 28px;
   height: 28px;
@@ -39,6 +66,67 @@
   display: none !important;
   visibility: hidden;
   pointer-events: none;
+}
+
+.image-saver-plugin__wrap.image-saver-plugin__wrap--unsupported .image-saver-plugin__btn-next-tab {
+  display: none !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.image-saver-plugin__wrap.image-saver-plugin__wrap--unsupported .image-saver-plugin__btn-close-tab {
+  display: none !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.image-saver-plugin__toolbar-post .image-saver-plugin__btn-close-tab {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 2147483646;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: rgba(120, 20, 20, 0.65);
+  color: #fff;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 36px;
+  line-height: 1;
+  font-weight: 300;
+}
+
+.image-saver-plugin__toolbar-post .image-saver-plugin__btn-next-tab {
+  position: absolute;
+  top: 72px;
+  left: 74px;
+  z-index: 2147483646;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.image-saver-plugin__btn-next-tab:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .image-saver-plugin__wrap.image-saver-plugin__wrap--saved .image-saver-plugin__btn,

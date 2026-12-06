@@ -37,7 +37,7 @@ export default defineConfig({
       email: "eugene.vigonny@yandex.ru"
     },
     homepage_url: "https://github.com/EugeneVigonny/image-saver-plugin",
-    permissions: ["activeTab", "scripting", "storage"],
+    permissions: ["activeTab", "scripting", "storage", "tabs"],
     host_permissions: ["<all_urls>", "http://127.0.0.1/*", "http://localhost/*"]
   }
 });
