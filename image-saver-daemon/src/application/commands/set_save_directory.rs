@@ -104,4 +104,24 @@ mod tests {
         let result = set_save_directory(path.to_str().expect("valid temp dir path"));
         assert!(result.is_ok());
     }
+
+    #[test]
+    fn rejects_empty_path() {
+        let result = set_save_directory("   ");
+        assert!(matches!(
+            result,
+            Err(SetSaveDirectoryError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_inaccessible_path() {
+        let missing = std::env::temp_dir().join("image-saver-missing-dir-xyz-12345");
+        let _ = std::fs::remove_dir_all(&missing);
+        let result = set_save_directory(missing.to_str().expect("valid path"));
+        assert!(matches!(
+            result,
+            Err(SetSaveDirectoryError::InvalidInput(_))
+        ));
+    }
 }

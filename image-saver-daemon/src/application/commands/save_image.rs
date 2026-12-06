@@ -298,4 +298,82 @@ mod tests {
             Err(SaveImageError::UnsupportedMediaType(_))
         ));
     }
+
+    #[test]
+    fn rejects_empty_file_name() {
+        let dir = std::env::temp_dir();
+        let result = save_image(Some(dir.as_path()), "   ", b"abc", None);
+        assert!(matches!(result, Err(SaveImageError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn rejects_null_byte_in_file_name() {
+        let dir = std::env::temp_dir();
+        let result = save_image(Some(dir.as_path()), "a\0b.jpg", b"abc", None);
+        assert!(matches!(result, Err(SaveImageError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn rejects_out_of_range_max_long_edge() {
+        let dir = std::env::temp_dir();
+        let options = UploadOptions {
+            max_long_edge: Some(0),
+            quality: None,
+        };
+        let result = save_image(Some(dir.as_path()), "image.jpg", b"abc", Some(&options));
+        assert!(matches!(result, Err(SaveImageError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn returns_image_decode_failed_for_corrupt_jpeg_with_options() {
+        let dir = std::env::temp_dir();
+        let file_name = "save_image_corrupt_decode.jpg";
+        let full_path = dir.join(file_name);
+        let _ = std::fs::remove_file(&full_path);
+
+        let mut corrupt = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        corrupt.extend_from_slice(b"JFIF");
+        corrupt.extend_from_slice(&[0u8; 64]);
+        let options = UploadOptions {
+            max_long_edge: Some(32),
+            quality: None,
+        };
+
+        let result = save_image(Some(dir.as_path()), file_name, &corrupt, Some(&options));
+        assert!(matches!(result, Err(SaveImageError::ImageDecodeFailed(_))));
+        let _ = std::fs::remove_file(full_path);
+    }
+
+    #[test]
+    fn skips_resize_when_image_already_within_max_long_edge() {
+        let dir = std::env::temp_dir();
+        let file_name = "save_image_no_resize_needed.jpg";
+        let full_path = dir.join(file_name);
+        let _ = std::fs::remove_file(&full_path);
+
+        let source = DynamicImage::new_rgb8(40, 20);
+        let mut jpeg_bytes = Vec::new();
+        source
+            .write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
+            .expect("must build jpeg bytes");
+
+        let options = UploadOptions {
+            max_long_edge: Some(100),
+            quality: Some(80),
+        };
+        let result = save_image(
+            Some(Path::new(&dir)),
+            file_name,
+            &jpeg_bytes,
+            Some(&options),
+        );
+        assert!(matches!(result, Ok(ref row) if !row.skipped));
+
+        let written = std::fs::read(&full_path).expect("must read output");
+        let decoded = image::load_from_memory(&written).expect("must decode");
+        let (w, h) = decoded.dimensions();
+        assert_eq!((w, h), (40, 20));
+
+        let _ = std::fs::remove_file(full_path);
+    }
 }

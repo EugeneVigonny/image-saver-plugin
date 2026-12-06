@@ -3,23 +3,25 @@ use utoipa::{IntoParams, ToSchema};
 
 #[derive(Debug, serde::Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct ImageExistsQuery {
+pub struct ImageExistsQuery {
     #[param(example = "photo.jpg")]
-    pub(crate) file_name: String,
+    pub file_name: String,
 }
 
 #[derive(Debug, serde::Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct FindImageByNameQuery {
+pub struct FindImageByNameQuery {
     #[param(example = "04df1032d561b14c714fd530a05908de")]
-    pub(crate) name: String,
+    pub name: String,
 }
 
 #[derive(Debug, serde::Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct ImagesPageQuery {
+pub struct ImagesPageQuery {
     #[param(example = 1, minimum = 1)]
-    pub(crate) page: Option<u64>,
+    pub page: Option<u64>,
+    #[param(example = 10, minimum = 1, maximum = 100)]
+    pub page_size: Option<u64>,
 }
 
 #[derive(Debug, Default)]

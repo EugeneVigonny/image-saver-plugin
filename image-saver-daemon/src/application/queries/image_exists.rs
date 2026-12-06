@@ -62,6 +62,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_empty_file_name() {
+        let base_dir = std::env::temp_dir();
+        let result = image_exists(Some(base_dir.as_path()), "  ");
+        assert!(matches!(result, Err(ImageExistsError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn rejects_null_byte_in_file_name() {
+        let base_dir = std::env::temp_dir();
+        let result = image_exists(Some(base_dir.as_path()), "a\0b.jpg");
+        assert!(matches!(result, Err(ImageExistsError::InvalidInput(_))));
+    }
+
+    #[test]
     fn returns_false_for_missing_file() {
         let base_dir = std::env::temp_dir();
         let result = image_exists(Some(base_dir.as_path()), "missing_file_for_exists_test.jpg");

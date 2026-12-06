@@ -1,11 +1,10 @@
 use std::{path::PathBuf, sync::Arc};
 
-use crate::interface::http::{handlers, openapi::ApiDoc};
-use axum::{
-    Router,
-    extract::DefaultBodyLimit,
-    routing::{get, post},
+use crate::interface::http::{
+    client, gui,
+    openapi::ApiDoc,
 };
+use axum::{Router, extract::DefaultBodyLimit};
 use tokio::sync::RwLock;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -21,29 +20,10 @@ pub fn build_router(state: AppState) -> Router {
     let openapi = ApiDoc::openapi();
 
     Router::new()
-        .route("/v1/health", get(handlers::health_handler))
-        .route("/v1/images/exists", get(handlers::image_exists_handler))
-        .route("/v1/images/find", get(handlers::find_image_by_name_handler))
-        .route(
-            "/v1/images/{id}",
-            get(handlers::get_image_by_id_handler).delete(handlers::delete_image_by_id_handler),
-        )
-        .route(
-            "/v1/images/find-batch",
-            post(handlers::find_images_batch_handler),
-        )
-        .route(
-            "/v1/images/info",
-            get(handlers::images_table_status_handler),
-        )
-        .route(
-            "/v1/images",
-            get(handlers::images_page_handler).post(handlers::save_image_handler),
-        )
-        .route(
-            "/v1/save-directory",
-            get(handlers::get_save_directory_handler).put(handlers::set_save_directory_handler),
-        )
+        .nest("/client/v1", client::routes::router())
+        .nest("/gui/v1", gui::routes::router())
+        // Deprecated alias for older clients; same handlers as `/client/v1`.
+        .nest("/v1", client::routes::router())
         .merge(SwaggerUi::new("/swagger-ui").url("/api-doc/openapi.json", openapi))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .with_state(state)
@@ -140,7 +120,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/health")
+                    .uri("/client/v1/health")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -199,7 +179,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri(format!("/v1/images/{id}"))
+                    .uri(format!("/client/v1/images/{id}"))
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -230,7 +210,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/info")
+                    .uri("/client/v1/images/info")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -282,7 +262,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -300,6 +280,95 @@ mod tests {
             .and_then(serde_json::Value::as_array)
             .expect("result must be array");
         assert_eq!(items.len(), 10);
+        assert_eq!(
+            json.get("page_size").and_then(serde_json::Value::as_u64),
+            Some(10)
+        );
+    }
+
+    #[tokio::test]
+    async fn images_page_respects_page_size_fifty() {
+        let pool = ensure_sqlite_pool_for_tests().await;
+        for i in 1..=55 {
+            let full_name = format!("page_size_fifty_{i}.jpg");
+            sqlx::query(
+                "INSERT OR REPLACE INTO files (name, extension, full_name, path, hash) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(format!("page_size_fifty_{i}"))
+            .bind("jpg")
+            .bind(&full_name)
+            .bind(format!("C:/tmp/{full_name}"))
+            .bind(format!("hash_ps_{i}"))
+            .execute(&pool)
+            .await
+            .expect("must insert row");
+        }
+
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/client/v1/images?page=1&page_size=50")
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body must be readable");
+        let json: serde_json::Value =
+            serde_json::from_slice(&body).expect("response must be valid json");
+        let items = json
+            .get("result")
+            .and_then(serde_json::Value::as_array)
+            .expect("result must be array");
+        assert_eq!(items.len(), 50);
+        assert_eq!(
+            json.get("page_size").and_then(serde_json::Value::as_u64),
+            Some(50)
+        );
+    }
+
+    #[tokio::test]
+    async fn images_page_rejects_invalid_page_size() {
+        let _pool = ensure_sqlite_pool_for_tests().await;
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+
+        for uri in [
+            "/client/v1/images?page_size=0",
+            "/client/v1/images?page_size=101",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .body(Body::empty())
+                        .expect("request builder must be valid"),
+                )
+                .await
+                .expect("router must respond");
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let body = to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body must be readable");
+            let json: serde_json::Value =
+                serde_json::from_slice(&body).expect("response must be valid json");
+            assert_eq!(
+                json.get("code").and_then(serde_json::Value::as_str),
+                Some("E_INVALID_INPUT")
+            );
+        }
     }
 
     #[tokio::test]
@@ -313,73 +382,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/99999999")
-                    .body(Body::empty())
-                    .expect("request builder must be valid"),
-            )
-            .await
-            .expect("router must respond");
-
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    }
-
-    #[tokio::test]
-    async fn delete_image_by_id_deletes_row_and_returns_200() {
-        let pool = ensure_sqlite_pool_for_tests().await;
-        sqlx::query(
-            "INSERT OR REPLACE INTO files (name, extension, full_name, path, hash) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind("to_delete")
-        .bind("jpg")
-        .bind("to_delete.jpg")
-        .bind("C:/tmp/to_delete.jpg")
-        .bind("deadbeef")
-        .execute(&pool)
-        .await
-        .expect("must insert test row");
-        let id = sqlx::query_scalar::<_, i64>("SELECT id FROM files WHERE full_name = ?")
-            .bind("to_delete.jpg")
-            .fetch_one(&pool)
-            .await
-            .expect("must read id");
-
-        let app = build_router(AppState {
-            save_directory: Arc::new(RwLock::new(None)),
-        });
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method("DELETE")
-                    .uri(format!("/v1/images/{id}"))
-                    .body(Body::empty())
-                    .expect("request builder must be valid"),
-            )
-            .await
-            .expect("router must respond");
-
-        assert_eq!(response.status(), StatusCode::OK);
-
-        let exists = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files WHERE id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .expect("must query row count");
-        assert_eq!(exists, 0);
-    }
-
-    #[tokio::test]
-    async fn delete_image_by_id_returns_404_when_missing() {
-        let _pool = ensure_sqlite_pool_for_tests().await;
-        let app = build_router(AppState {
-            save_directory: Arc::new(RwLock::new(None)),
-        });
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method("DELETE")
-                    .uri("/v1/images/99999998")
+                    .uri("/client/v1/images/99999999")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -401,7 +404,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("PUT")
-                    .uri("/v1/save-directory")
+                    .uri("/client/v1/save-directory")
                     .header("content-type", "application/json")
                     .body(Body::from(body))
                     .expect("request builder must be valid"),
@@ -423,7 +426,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("PUT")
-                    .uri("/v1/save-directory")
+                    .uri("/client/v1/save-directory")
                     .header("content-type", "application/json")
                     .body(Body::from(body))
                     .expect("request builder must be valid"),
@@ -456,7 +459,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("PUT")
-                    .uri("/v1/save-directory")
+                    .uri("/client/v1/save-directory")
                     .header("content-type", "application/json")
                     .body(Body::from(body))
                     .expect("request builder must be valid"),
@@ -480,7 +483,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/save-directory")
+                    .uri("/client/v1/save-directory")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -510,7 +513,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/save-directory")
+                    .uri("/client/v1/save-directory")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -540,7 +543,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/exists?file_name=test.jpg")
+                    .uri("/client/v1/images/exists?file_name=test.jpg")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -571,7 +574,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/exists?file_name=missing_router_test_file.jpg")
+                    .uri("/client/v1/images/exists?file_name=missing_router_test_file.jpg")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -601,7 +604,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/exists?file_name=..%2Fhack.jpg")
+                    .uri("/client/v1/images/exists?file_name=..%2Fhack.jpg")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -631,7 +634,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/find?name=test")
+                    .uri("/client/v1/images/find?name=test")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -661,7 +664,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/find?name=..%2Fhack")
+                    .uri("/client/v1/images/find?name=..%2Fhack")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -692,7 +695,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/find?name=missing_router_find_test")
+                    .uri("/client/v1/images/find?name=missing_router_find_test")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -757,7 +760,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/find?name=single_match")
+                    .uri("/client/v1/images/find?name=single_match")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -778,7 +781,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("GET")
-                    .uri("/v1/images/find?name=04df1032d561b14c714fd530a05908de")
+                    .uri("/client/v1/images/find?name=04df1032d561b14c714fd530a05908de")
                     .body(Body::empty())
                     .expect("request builder must be valid"),
             )
@@ -811,7 +814,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images/find-batch")
+                    .uri("/client/v1/images/find-batch")
                     .header("content-type", "application/json")
                     .body(Body::from(body))
                     .expect("request builder must be valid"),
@@ -839,7 +842,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images/find-batch")
+                    .uri("/client/v1/images/find-batch")
                     .header("content-type", "application/json")
                     .body(Body::from(body))
                     .expect("request builder must be valid"),
@@ -905,7 +908,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images/find-batch")
+                    .uri("/client/v1/images/find-batch")
                     .header("content-type", "application/json")
                     .body(Body::from(body))
                     .expect("request builder must be valid"),
@@ -940,7 +943,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .header(
                         header::CONTENT_TYPE,
                         format!("multipart/form-data; boundary={boundary}"),
@@ -970,7 +973,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .header(
                         header::CONTENT_TYPE,
                         format!("multipart/form-data; boundary={boundary}"),
@@ -1011,7 +1014,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .header(
                         header::CONTENT_TYPE,
                         format!("multipart/form-data; boundary={boundary}"),
@@ -1050,7 +1053,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .header(
                         header::CONTENT_TYPE,
                         format!("multipart/form-data; boundary={boundary}"),
@@ -1077,7 +1080,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .header(
                         header::CONTENT_TYPE,
                         format!("multipart/form-data; boundary={boundary}"),
@@ -1129,7 +1132,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/images")
+                    .uri("/client/v1/images")
                     .header(
                         header::CONTENT_TYPE,
                         format!("multipart/form-data; boundary={boundary}"),
@@ -1149,5 +1152,353 @@ mod tests {
         assert_eq!(w.max(h), 64);
 
         let _ = std::fs::remove_file(full_path);
+    }
+
+    #[tokio::test]
+    async fn images_page_rejects_page_zero() {
+        let _pool = ensure_sqlite_pool_for_tests().await;
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/client/v1/images?page=0")
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body must be readable");
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("response must be valid json");
+        assert_eq!(
+            json.get("code").and_then(serde_json::Value::as_str),
+            Some("E_INVALID_INPUT")
+        );
+    }
+
+    #[tokio::test]
+    async fn save_image_requires_file_part() {
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(Some(std::env::temp_dir()))),
+        });
+        let boundary = "----image-saver-boundary";
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"meta\"\r\nContent-Type: application/json\r\n\r\n{{\"file_name\":\"only_meta.jpg\"}}\r\n--{boundary}--\r\n"
+        );
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/client/v1/images")
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body must be readable");
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("response must be valid json");
+        assert_eq!(
+            json.get("code").and_then(serde_json::Value::as_str),
+            Some("E_INVALID_INPUT")
+        );
+    }
+
+    #[tokio::test]
+    async fn save_image_rejects_invalid_meta_json() {
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(Some(std::env::temp_dir()))),
+        });
+        let (boundary, body) =
+            make_upload_body_with_meta_json("broken.jpg", "{not-json", b"abc");
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/client/v1/images")
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn save_image_returns_image_decode_error_for_corrupt_jpeg() {
+        let dir = std::env::temp_dir();
+        let file_name = "upload_corrupt_jpeg_decode.jpg";
+        let full_path = dir.join(file_name);
+        let _ = std::fs::remove_file(&full_path);
+
+        // Valid JPEG signature / SOI, but truncated payload → decode failure after format detect.
+        let mut corrupt = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        corrupt.extend_from_slice(b"JFIF");
+        corrupt.extend_from_slice(&[0u8; 64]);
+
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(Some(dir.clone()))),
+        });
+        let meta_json = format!(
+            "{{\"file_name\":\"{file_name}\",\"options\":{{\"max_long_edge\":64}}}}"
+        );
+        let (boundary, body) =
+            make_upload_body_with_meta_json_bytes(file_name, &meta_json, &corrupt);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/client/v1/images")
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body must be readable");
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("response must be valid json");
+        assert_eq!(
+            json.get("code").and_then(serde_json::Value::as_str),
+            Some("E_IMAGE_DECODE")
+        );
+        let _ = std::fs::remove_file(full_path);
+    }
+
+    #[tokio::test]
+    async fn set_save_directory_rejects_empty_path() {
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+        let body = serde_json::json!({ "path": "   " }).to_string();
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/client/v1/save-directory")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body must be readable");
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("response must be valid json");
+        assert_eq!(
+            json.get("code").and_then(serde_json::Value::as_str),
+            Some("E_INVALID_INPUT")
+        );
+    }
+
+    #[tokio::test]
+    async fn find_batch_rejects_oversized_names_list() {
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(Some(std::env::temp_dir()))),
+        });
+        let names: Vec<String> = (0..501).map(|i| format!("n{i}")).collect();
+        let body = serde_json::json!({ "names": names }).to_string();
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/client/v1/images/find-batch")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn gui_health_endpoint_returns_ok() {
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/gui/v1/health")
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn legacy_v1_health_alias_still_works() {
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/health")
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn gui_delete_image_removes_file_and_db_row() {
+        let pool = ensure_sqlite_pool_for_tests().await;
+        let dir = std::env::temp_dir();
+        let file_name = "gui_delete_happy_path.bin";
+        let full_path = dir.join(file_name);
+        std::fs::write(&full_path, b"delete-me").expect("must create test file");
+
+        sqlx::query(
+            "INSERT OR REPLACE INTO files (name, extension, full_name, path, hash) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind("gui_delete_happy_path")
+        .bind("bin")
+        .bind(file_name)
+        .bind(full_path.to_string_lossy().as_ref())
+        .bind("hash-gui-delete")
+        .execute(&pool)
+        .await
+        .expect("must insert test row");
+        let id = sqlx::query_scalar::<_, i64>("SELECT id FROM files WHERE full_name = ?")
+            .bind(file_name)
+            .fetch_one(&pool)
+            .await
+            .expect("must read id");
+
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/gui/v1/images/{id}"))
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(!full_path.exists());
+        let exists = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files WHERE id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("must query row count");
+        assert_eq!(exists, 0);
+    }
+
+    #[tokio::test]
+    async fn gui_delete_image_returns_404_when_missing() {
+        let _pool = ensure_sqlite_pool_for_tests().await;
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri("/gui/v1/images/99999997")
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn gui_delete_image_succeeds_when_file_already_absent() {
+        let pool = ensure_sqlite_pool_for_tests().await;
+        let dir = std::env::temp_dir();
+        let file_name = "gui_delete_missing_disk.bin";
+        let full_path = dir.join(file_name);
+        let _ = std::fs::remove_file(&full_path);
+
+        sqlx::query(
+            "INSERT OR REPLACE INTO files (name, extension, full_name, path, hash) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind("gui_delete_missing_disk")
+        .bind("bin")
+        .bind(file_name)
+        .bind(full_path.to_string_lossy().as_ref())
+        .bind("hash-gui-missing-disk")
+        .execute(&pool)
+        .await
+        .expect("must insert test row");
+        let id = sqlx::query_scalar::<_, i64>("SELECT id FROM files WHERE full_name = ?")
+            .bind(file_name)
+            .fetch_one(&pool)
+            .await
+            .expect("must read id");
+
+        let app = build_router(AppState {
+            save_directory: Arc::new(RwLock::new(None)),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/gui/v1/images/{id}"))
+                    .body(Body::empty())
+                    .expect("request builder must be valid"),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let exists = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files WHERE id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("must query row count");
+        assert_eq!(exists, 0);
     }
 }

@@ -1,0 +1,26 @@
+[package]
+name = "image-saver-gui"
+version = "0.1.0"
+description = "Image Saver desktop GUI"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "image_saver_gui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image-saver-daemon = { path = "../../image-saver-daemon" }
+rfd = "0.15"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true

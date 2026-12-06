@@ -144,6 +144,27 @@ mod tests {
     }
 
     #[test]
+    fn rejects_oversized_names_list() {
+        let dir = std::env::temp_dir();
+        let names: Vec<String> = (0..501).map(|i| format!("n{i}")).collect();
+        let result = find_images_by_names(Some(dir.as_path()), &names);
+        assert!(matches!(
+            result,
+            Err(FindImagesByNamesError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_null_byte_in_name() {
+        let dir = std::env::temp_dir();
+        let result = find_images_by_names(Some(dir.as_path()), &[String::from("a\0b")]);
+        assert!(matches!(
+            result,
+            Err(FindImagesByNamesError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
     fn returns_mixed_hit_miss_with_sorted_values() {
         let dir = std::env::temp_dir().join("image-saver-find-batch-mixed");
         let _ = std::fs::remove_dir_all(&dir);

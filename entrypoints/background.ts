@@ -248,7 +248,7 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
     const timeout = setTimeout(() => controller.abort(), daemon_health_timeout_ms);
     try {
       const result = await request_json<{ ok: true; version: string; protocol: number }>(
-        "/v1/health",
+        "/client/v1/health",
         "GET",
         undefined,
         controller.signal
@@ -263,7 +263,7 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
   }
 
   if (request.type === "daemon.get_save_directory") {
-    const result = await request_json<{ ok: true; path: string }>("/v1/save-directory", "GET");
+    const result = await request_json<{ ok: true; path: string }>("/client/v1/save-directory", "GET");
     if ("ok" in result && result.ok === false) {
       if (result.code === "E_NOT_CONFIGURED") {
         return { ok: true, type: "daemon.get_save_directory", data: { path: null } };
@@ -275,7 +275,7 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
 
   if (request.type === "daemon.set_save_directory") {
     const result = await request_json<{ ok: true; path: string }>(
-      "/v1/save-directory",
+      "/client/v1/save-directory",
       "PUT",
       { path: request.path }
     );
@@ -287,7 +287,7 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
 
   if (request.type === "daemon.image_exists") {
     const result = await request_json<{ ok: true; exists: boolean }>(
-      `/v1/images/exists?file_name=${encodeURIComponent(request.file_name)}`,
+      `/client/v1/images/exists?file_name=${encodeURIComponent(request.file_name)}`,
       "GET"
     );
     if ("ok" in result && result.ok === false) {
@@ -298,7 +298,7 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
 
   if (request.type === "daemon.find_image_by_name") {
     const result = await request_json<{ ok: true; result: string[] }>(
-      `/v1/images/find?name=${encodeURIComponent(request.name)}`,
+      `/client/v1/images/find?name=${encodeURIComponent(request.name)}`,
       "GET"
     );
     if ("ok" in result && result.ok === false) {
@@ -309,7 +309,7 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
 
   if (request.type === "daemon.find_images_batch") {
     const result = await request_json<{ ok: true; result: Record<string, string[]> }>(
-      "/v1/images/find-batch",
+      "/client/v1/images/find-batch",
       "POST",
       { names: request.names }
     );
@@ -367,15 +367,15 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
 
     let response: Response;
     try {
-      const target_url = daemon_url("/v1/images");
+      const target_url = daemon_url("/client/v1/images");
       log.debug("proxy fetch -> daemon multipart", {
         method: "POST",
-        path: "/v1/images",
+        path: "/client/v1/images",
         target_url
       });
       response = await fetch(target_url, { method: "POST", body: form });
     } catch (error) {
-      return to_transport_error(error, "/v1/images");
+      return to_transport_error(error, "/client/v1/images");
     }
     const parsed = await parse_json_body(response);
     if (!response.ok) {
@@ -421,15 +421,15 @@ async function handle_proxy_request(request: ProxyRequest): Promise<ProxyRespons
 
   let response: Response;
   try {
-    const target_url = daemon_url("/v1/images");
+    const target_url = daemon_url("/client/v1/images");
     log.debug("proxy fetch -> daemon multipart", {
       method: "POST",
-      path: "/v1/images",
+      path: "/client/v1/images",
       target_url
     });
     response = await fetch(target_url, { method: "POST", body: form });
   } catch (error) {
-    return to_transport_error(error, "/v1/images");
+    return to_transport_error(error, "/client/v1/images");
   }
   const parsed = await parse_json_body(response);
   if (!response.ok) {

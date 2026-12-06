@@ -9,10 +9,10 @@ use crate::application::{
     commands::save_image::{SaveImageError, save_image},
     commands::set_save_directory::{SetSaveDirectoryError, set_save_directory},
     dto::{
-        DeleteImageByIdResponse, ErrorResponse, FindBatchRequest, FindBatchResponse,
-        FindImageByNameResponse, GetImageByIdResponse, GetSaveDirectoryResponse,
-        ImageExistsResponse, ImagesPageResponse, ImagesTableStatusResponse, SaveImageResponse,
-        SetSaveDirectoryRequest, SetSaveDirectoryResponse, UploadMeta,
+        ErrorResponse, FindBatchRequest, FindBatchResponse, FindImageByNameResponse,
+        GetImageByIdResponse, GetSaveDirectoryResponse, ImageExistsResponse, ImagesPageResponse,
+        ImagesTableStatusResponse, SaveImageResponse, SetSaveDirectoryRequest,
+        SetSaveDirectoryResponse, UploadMeta,
     },
     queries::find_image_by_name::{FindImageByNameError, find_image_by_name},
     queries::find_images_by_names::{FindImagesByNamesError, find_images_by_names},
@@ -26,11 +26,13 @@ use crate::interface::http::types::{
 };
 use crate::interface::http::{error_mapper, routes::AppState};
 
-const IMAGES_PAGE_SIZE: u64 = 10;
+const DEFAULT_IMAGES_PAGE_SIZE: u64 = 10;
+const MIN_IMAGES_PAGE_SIZE: u64 = 1;
+const MAX_IMAGES_PAGE_SIZE: u64 = 100;
 
 #[utoipa::path(
     get,
-    path = "/v1/health",
+    path = "/client/v1/health",
     responses(
         (status = 200, description = "Daemon health status", body = HealthResponse)
     )
@@ -41,7 +43,7 @@ pub async fn health_handler() -> Json<HealthResponse> {
 
 #[utoipa::path(
     put,
-    path = "/v1/save-directory",
+    path = "/client/v1/save-directory",
     request_body = SetSaveDirectoryRequest,
     responses(
         (status = 200, description = "Save directory configured", body = SetSaveDirectoryResponse),
@@ -89,7 +91,7 @@ pub async fn set_save_directory_handler(
 
 #[utoipa::path(
     get,
-    path = "/v1/save-directory",
+    path = "/client/v1/save-directory",
     responses(
         (status = 200, description = "Current save directory", body = GetSaveDirectoryResponse),
         (status = 400, description = "Directory not configured", body = ErrorResponse)
@@ -122,7 +124,7 @@ pub async fn get_save_directory_handler(
 
 #[utoipa::path(
     get,
-    path = "/v1/images/exists",
+    path = "/client/v1/images/exists",
     params(ImageExistsQuery),
     responses(
         (status = 200, description = "Image existence checked", body = ImageExistsResponse),
@@ -163,7 +165,7 @@ pub async fn image_exists_handler(
 
 #[utoipa::path(
     get,
-    path = "/v1/images/find",
+    path = "/client/v1/images/find",
     params(FindImageByNameQuery),
     responses(
         (status = 200, description = "Images matched by base name", body = FindImageByNameResponse),
@@ -204,7 +206,7 @@ pub async fn find_image_by_name_handler(
 
 #[utoipa::path(
     post,
-    path = "/v1/images/find-batch",
+    path = "/client/v1/images/find-batch",
     request_body = FindBatchRequest,
     responses(
         (status = 200, description = "Batch search result", body = FindBatchResponse),
@@ -245,7 +247,7 @@ pub async fn find_images_batch_handler(
 
 #[utoipa::path(
     get,
-    path = "/v1/images",
+    path = "/client/v1/images",
     params(ImagesPageQuery),
     responses(
         (status = 200, description = "Paged images list ordered from latest to oldest", body = ImagesPageResponse),
@@ -261,16 +263,24 @@ pub async fn images_page_handler(
         return error_mapper::bad_request("E_INVALID_INPUT", "page must be >= 1");
     }
 
+    let page_size = query.page_size.unwrap_or(DEFAULT_IMAGES_PAGE_SIZE);
+    if !(MIN_IMAGES_PAGE_SIZE..=MAX_IMAGES_PAGE_SIZE).contains(&page_size) {
+        return error_mapper::bad_request(
+            "E_INVALID_INPUT",
+            format!("page_size must be in range {MIN_IMAGES_PAGE_SIZE}..={MAX_IMAGES_PAGE_SIZE}"),
+        );
+    }
+
     let Some(pool) = sqlite_files::pool() else {
         return error_mapper::internal_io("sqlite pool is not initialized");
     };
 
-    match sqlite_files::list_files_page_desc(pool, page, IMAGES_PAGE_SIZE).await {
+    match sqlite_files::list_files_page_desc(pool, page, page_size).await {
         Ok(result) => {
             let response = ImagesPageResponse {
                 ok: true,
                 page,
-                page_size: IMAGES_PAGE_SIZE,
+                page_size,
                 result,
             };
             (StatusCode::OK, Json(serde_json::json!(response)))
@@ -281,7 +291,7 @@ pub async fn images_page_handler(
 
 #[utoipa::path(
     post,
-    path = "/v1/images",
+    path = "/client/v1/images",
     request_body(
         content = SaveImageMultipartRequest,
         content_type = "multipart/form-data"
@@ -457,7 +467,7 @@ pub async fn save_image_handler(
 
 #[utoipa::path(
     get,
-    path = "/v1/images/{id}",
+    path = "/client/v1/images/{id}",
     params(
         ("id" = i64, Path, description = "Image record id")
     ),
@@ -482,39 +492,8 @@ pub async fn get_image_by_id_handler(Path(id): Path<i64>) -> (StatusCode, Json<s
 }
 
 #[utoipa::path(
-    delete,
-    path = "/v1/images/{id}",
-    params(
-        ("id" = i64, Path, description = "Image record id")
-    ),
-    responses(
-        (status = 200, description = "Image metadata row deleted", body = DeleteImageByIdResponse),
-        (status = 404, description = "Record not found", body = ErrorResponse),
-        (status = 500, description = "I/O error", body = ErrorResponse)
-    )
-)]
-pub async fn delete_image_by_id_handler(
-    Path(id): Path<i64>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    let Some(pool) = sqlite_files::pool() else {
-        return error_mapper::internal_io("sqlite pool is not initialized");
-    };
-    match sqlite_files::delete_file_by_id(pool, id).await {
-        Ok(true) => {
-            let response = DeleteImageByIdResponse {
-                ok: true,
-                deleted_id: id,
-            };
-            (StatusCode::OK, Json(serde_json::json!(response)))
-        }
-        Ok(false) => error_mapper::not_found("E_NOT_FOUND", format!("image id {id} not found")),
-        Err(message) => error_mapper::internal_io(message),
-    }
-}
-
-#[utoipa::path(
     get,
-    path = "/v1/images/info",
+    path = "/client/v1/images/info",
     responses(
         (status = 200, description = "Images table status", body = ImagesTableStatusResponse),
         (status = 500, description = "I/O error", body = ErrorResponse)
