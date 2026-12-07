@@ -50,7 +50,7 @@
 | `--color-warning` | WARN, «каталог не настроен» |
 | `--color-success` | Online |
 | `--color-overlay` | Backdrop модалки |
-| `--color-notify` | Фон боковой нотификации галереи |
+| `--color-notify` | Фон бокового уведомления галереи |
 
 Пример привязки:
 
@@ -81,7 +81,7 @@
 | Все | Только `var(--color-*)`, без «сырых» цветов в компонентах |
 | Логи | Строки ERROR → `color: var(--color-danger)` |
 | Основное | Online → success; Offline → danger |
-| Галерея | Модалка и нотификация на токенах surface/border/overlay/notify |
+| Галерея | Модалка и уведомление на токенах surface/border/overlay/notify |
 | Таблица | Чередование строк — через токены surface / surface-alt (добавить при необходимости) |
 
 ## State
@@ -105,7 +105,7 @@ AppState.theme: "light" | "dark"
 - Третья тема (high contrast и т.п.) — вне scope.
 - Синхронизация с системной темой ОС — phase 2.
 
-## Связанные документы
+## См. также
 
-- [План GUI (Tauri 2)](gui-plan.md)
-- [Экран «Логи»](gui-screen-logs.md)
+- [`docs/gui-plan.md`](gui-plan.md)
+- [`docs/gui-screen-logs.md`](gui-screen-logs.md)

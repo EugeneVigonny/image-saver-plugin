@@ -96,7 +96,7 @@ RUST_LOG=image_saver_daemon=debug,tower_http=info
 Invoke-RestMethod http://127.0.0.1:8765/client/v1/health
 # GUI API:
 Invoke-RestMethod http://127.0.0.1:8765/gui/v1/health
-# Legacy alias (deprecated):
+# Устаревший alias:
 # Invoke-RestMethod http://127.0.0.1:8765/v1/health
 ```
 
@@ -138,17 +138,17 @@ cargo test
 
 - Bind разрешён только на loopback.
 - Каталог сохранения хранится в памяти процесса и сбрасывается после перезапуска.
-- Дефолтный путь БД фиксирован относительно корня репозитория (`database/`); относительный `DATABASE_URL` по-прежнему зависит от cwd процесса.
-- Префикс `/v1` deprecated: используйте `/client/v1` (расширение) или `/gui/v1` (GUI).
+- Путь БД по умолчанию фиксирован относительно корня репозитория (`database/`); относительный `DATABASE_URL` по-прежнему зависит от cwd процесса.
+- Префикс `/v1` устарел: используйте `/client/v1` (расширение) или `/gui/v1` (GUI).
 
 ## Библиотечный API
 
-Логика демона экспортируется из crate `image-saver-daemon` (`start_daemon` / `DaemonHandle::shutdown`). CLI `main` и Tauri host используют один API и один дефолт БД: `database/image-saver-daemon.db`.
+Логика демона экспортируется из crate `image-saver-daemon` (`start_daemon` / `DaemonHandle::shutdown`). CLI `main` и Tauri host используют один API и один путь БД по умолчанию: `database/image-saver-daemon.db`.
 
-## Связанные документы
+## См. также
 
-- [Структура проекта](architecture.md)
-- [Точка входа](main.md)
-- [База данных](database.md)
-- [HTTP-интерфейс](interface/http/README.md)
+- [`docs/architecture.md`](architecture.md)
+- [`docs/main.md`](main.md)
+- [`docs/database.md`](database.md)
+- [`docs/HTTP.md`](HTTP.md)
 - [README GUI](../../image-saver-gui/README.md)

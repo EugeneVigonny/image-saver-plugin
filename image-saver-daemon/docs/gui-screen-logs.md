@@ -50,7 +50,7 @@
 | Ошибки | Число событий уровня `error` за сессию | `errorCount` |
 | Предупреждения | Число `warn` | `warnCount` |
 | Всего в буфере | Текущая длина ring buffer (≤ 10000) | `logBuffer.len` |
-| Ёмкость | Константа 10000 | конфиг |
+| Ёмкость | Константа 10000 | конфигурация |
 | Старт сессии | Timestamp запуска GUI | `sessionStartedAt` |
 
 Дополнительно на плашке:
@@ -253,9 +253,9 @@ type LogEvent = {
 - Каждый API-запрос появляется в логе (успех и ошибка).
 - Ошибки приложения пишутся как ERROR и отображаются красным.
 
-## Связанные документы
+## См. также
 
-- [План GUI (Tauri 2)](gui-plan.md)
-- [Экран «Основное»](gui-screen-main.md)
-- [Экран «Галерея»](gui-screen-gallery.md)
-- [Запуск проекта](run.md)
+- [`docs/gui-plan.md`](gui-plan.md)
+- [`docs/gui-screen-main.md`](gui-screen-main.md)
+- [`docs/gui-screen-gallery.md`](gui-screen-gallery.md)
+- [`docs/run.md`](run.md)

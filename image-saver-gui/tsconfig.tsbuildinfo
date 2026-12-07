@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/api/http.ts","./src/components/navbar.tsx","./src/hooks/useglobalerrors.ts","./src/lib/bloburllru.ts","./src/screens/galleryscreen.tsx","./src/screens/logsscreen.tsx","./src/screens/mainscreen.tsx","./src/store/appstore.ts","./src/store/logaudience.ts","./src/store/types.ts"],"version":"5.9.3"}

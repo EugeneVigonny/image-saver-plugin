@@ -1,6 +1,6 @@
 # Точка входа
 
-Документ описывает bootstrap демона: публичный API библиотеки (`src/lib.rs`) и тонкий CLI (`src/main.rs`).
+Документ описывает запуск демона: публичный API библиотеки (`src/lib.rs`) и тонкий CLI (`src/main.rs`).
 
 ## Назначение
 
@@ -34,9 +34,9 @@
 - `set_pool` — once per process; повторный старт в том же процессе не поддерживается.
 - При ошибке конфигурации возвращается `std::io::ErrorKind::InvalidInput`.
 
-## Связанные документы
+## См. также
 
-- [Запуск](run.md)
-- [SQLite-хранилище](infrastructure/sqlite_files.md)
-- [Маршруты](interface/http/routes.md)
-- [Миграции](migrations.md)
+- [`docs/run.md`](run.md)
+- [`docs/SQLITE_FILES.md`](SQLITE_FILES.md)
+- [`docs/HTTP.md`](HTTP.md)
+- [`docs/migrations.md`](migrations.md)

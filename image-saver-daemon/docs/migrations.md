@@ -110,7 +110,7 @@ CREATE TABLE files (
 1. Создать файл `migrations/<timestamp>_<описание>.sql` с timestamp строго больше предыдущего.
 2. Записать идемпотентный или однократно применимый DDL (sqlx применяет файл один раз).
 3. Обновить `sqlite_files` и DTO при изменении столбцов.
-4. Обновить данный документ и при необходимости [SQLite-хранилище](infrastructure/sqlite_files.md).
+4. Обновить данный документ и при необходимости [`docs/SQLITE_FILES.md`](SQLITE_FILES.md).
 5. Запустить демон или тесты: миграция применится к БД при подключении пула.
 
 Пример имени:
@@ -129,12 +129,12 @@ CREATE TABLE files (
 
 - Миграции необратимы в runtime: откат выполняется вручную (восстановление файла БД или отдельный down-скрипт вне проекта).
 - Изменение уже применённого файла миграции приводит к расхождению checksum в `_sqlx_migrations` и ошибке старта.
-- Удаление строки в `files` не удаляет файл на диске.
+- `delete_file_by_id` удаляет только строку; файл на диске снимает `delete_image`.
 - `full_name` — ключ идемпотентности upsert (`ON CONFLICT(full_name)`).
 
-## Связанные документы
+## См. также
 
-- [База данных](database.md)
-- [Структура проекта](architecture.md)
-- [Точка входа](main.md)
-- [SQLite-хранилище](infrastructure/sqlite_files.md)
+- [`docs/database.md`](database.md)
+- [`docs/architecture.md`](architecture.md)
+- [`docs/main.md`](main.md)
+- [`docs/SQLITE_FILES.md`](SQLITE_FILES.md)

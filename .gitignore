@@ -6,15 +6,20 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+*.NLJSON
 
+# Node / WXT (plugin + gui)
 node_modules
 .output
+dist
+coverage
 stats.html
 stats-*.json
 .wxt
 web-ext.config.ts
+*.tsbuildinfo
 
-# Editor directories and files
+# Editor
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -25,39 +30,51 @@ web-ext.config.ts
 *.sln
 *.sw?
 
-# Logs
-logs
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
-
-# dotenv environment variable files
+# Env
 .env
 .env.development
 .env.test
 .env.production
-image-saver-daemon/.env
+.env.local
 
-# temp directory
+# Temp
 .temp
 .tmp
 
-# Cursor workspace files (keep shared project rules)
+# Cursor (keep shared project rules)
 .cursor/*
 !.cursor/rules/
 !.cursor/rules/**
+
+# Python (scripts/)
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
 
 # Rust
 target/
 **/target/
 **/*.rs.bk
+*.profraw
+*.lcov
+lcov.info
+htmlcov/
+
+# SQLite / local DB
 image-saver-daemon/*.db*
 database/*.db*
 database/backups/*
 !database/.gitkeep
 !database/backups/.gitkeep
-*.NLJSON
-entrypoints/background/extra_image_source_blob_adapter.ts
+# sqlx test leftovers next to daemon crate
+image-saver-daemon/not-a-sqlite-url
+image-saver-daemon/not-a-sqlite-url-shm
+image-saver-daemon/not-a-sqlite-url-wal
+
+# Local one-off adapters (not for VCS)
+image-saver-plugin/entrypoints/background/extra_image_source_blob_adapter.ts
